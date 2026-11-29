@@ -6,11 +6,13 @@
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
-    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationHighDpiMode>DpiUnawareGdiScaled</ApplicationHighDpiMode>
     <AssemblyName>any2hevc</AssemblyName>
     <RootNamespace>Any2Hevc</RootNamespace>
     <Product>any2hevc</Product>
-    <Version>1.1.0</Version>
+    <Version>2.0.0</Version>
+    <!-- Builds on Linux/macOS too (CI and tests); the app itself runs on Windows. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <!-- Drawn by IconArt.SaveIco; the window loads the same file from the embedded copy. -->
     <ApplicationIcon>any2hevc.ico</ApplicationIcon>
 
@@ -26,6 +28,13 @@
     <FFmpegDir Condition="'$(FFmpegDir)' == ''">$(MSBuildProjectDirectory)\ffmpeg</FFmpegDir>
     <FFmpegPackDir>$(BaseIntermediateOutputPath)ffmpeg\</FFmpegPackDir>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The engine and its tests are their own projects. -->
+    <Compile Remove="Core\**;Tests\**" />
+    <None Remove="Core\**;Tests\**" />
+    <ProjectReference Include="Core\any2hevc.Core.csproj" />
+  </ItemGroup>
 
   <ItemGroup>
     <FFmpegTool Include="$(FFmpegDir)\ffmpeg.exe;$(FFmpegDir)\ffprobe.exe" />

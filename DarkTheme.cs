@@ -18,6 +18,16 @@ static class DarkTheme
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
     static extern int SetWindowTheme(IntPtr hwnd, string? appName, string? idList);
 
+    [DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
+
+    static void DarkList(ListView lv)
+    {
+        SetWindowTheme(lv.Handle, "DarkMode_Explorer", null);
+        // The header's empty part right of the last column isn't owner-drawn: it stayed white.
+        SetWindowTheme(SendMessage(lv.Handle, 0x101F /* LVM_GETHEADER */, IntPtr.Zero, IntPtr.Zero), "DarkMode_ItemsView", null);
+    }
+
     /// <summary>Dark title bar (Windows 10 2004+ / 11). Call once the handle exists.</summary>
     public static void ApplyTitleBar(Form form)
     {
@@ -42,13 +52,16 @@ static class DarkTheme
                 lv.DrawColumnHeader += DrawHeader;
                 lv.DrawItem += (_, e) => e.DrawDefault = true;
                 lv.DrawSubItem += (_, e) => e.DrawDefault = true;
-                lv.HandleCreated += (_, _) => SetWindowTheme(lv.Handle, "DarkMode_Explorer", null);
-                if (lv.IsHandleCreated) SetWindowTheme(lv.Handle, "DarkMode_Explorer", null);
+                lv.HandleCreated += (_, _) => DarkList(lv);
+                if (lv.IsHandleCreated) DarkList(lv);
                 break;
             case ComboBox cb:
-                cb.FlatStyle = FlatStyle.Flat;
-                cb.BackColor = Surface;
+                // Windows' own dark combo box (the file dialog's). The flat style drew a white border and button, and
+                // a white field when the colors came after its window (with display scaling).
+                cb.BackColor = Surface; // its drop-down list
                 cb.ForeColor = Text;
+                cb.HandleCreated += (_, _) => SetWindowTheme(cb.Handle, "DarkMode_CFD", null);
+                if (cb.IsHandleCreated) SetWindowTheme(cb.Handle, "DarkMode_CFD", null);
                 break;
             case Button b:
                 b.FlatStyle = FlatStyle.Flat;
@@ -66,10 +79,23 @@ static class DarkTheme
                 l.ForeColor = l.Tag as string == Subtle ? SubtleText : Text;
                 break;
             default:
-                root.BackColor = Background;
+                // Containers inside a dashboard card take the card's colour, so the rounded card shows as one piece.
+                root.BackColor = InsideCard(root) ? Ui.Card : Background;
                 root.ForeColor = Text;
+                if (root is ScrollableControl { AutoScroll: true } and not Form) // dark scroll bars, not white ones
+                {
+                    root.HandleCreated += (_, _) => SetWindowTheme(root.Handle, "DarkMode_Explorer", null);
+                    if (root.IsHandleCreated) SetWindowTheme(root.Handle, "DarkMode_Explorer", null);
+                }
                 break;
         }
+    }
+
+    static bool InsideCard(Control c)
+    {
+        for (var p = c.Parent; p is not null; p = p.Parent)
+            if (p is CardPanel) return true;
+        return false;
     }
 
     public const string KeepColors = "theme:keep";

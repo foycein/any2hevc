@@ -5,12 +5,13 @@ namespace Any2Hevc;
 /// A file is only touched when everything checks out: the converted file is still exactly the one the history
 /// recorded, the backup is exactly the original's size, and nothing else sits where the original goes back.
 /// </summary>
-static class Revert
+public static class Revert
 {
     /// <param name="Converted">The HEVC file in the library.</param>
     /// <param name="Backup">The original in the backup folder.</param>
     /// <param name="Original">Where the original goes back to.</param>
-    public sealed record Item(string Converted, string Backup, string Original, long ConvertedSize, long OriginalSize);
+    /// <param name="FromSafetyNet">The original is the safety net's copy (delete mode's first files of a version).</param>
+    public sealed record Item(string Converted, string Backup, string Original, long ConvertedSize, long OriginalSize, bool FromSafetyNet = false);
 
     public sealed record Plan(List<Item> Items, List<string> Skipped);
 
@@ -39,7 +40,10 @@ static class Revert
                 skipped.Add($"{name}: file changed since it was converted, left alone");
                 continue;
             }
-            var backup = rec.BackupPath is { } b && Matches(b, rec.OriginalSize.Value) ? b : FindBackup(path, rec, s);
+            // Delete mode keeps the first files' originals in the safety net for a few days: those can go back too.
+            bool fromSafety = !forDelete && rec.BackupPath is null && rec.SafetyPath is { } sp && Matches(sp, rec.OriginalSize.Value);
+            var backup = fromSafety ? rec.SafetyPath
+                : rec.BackupPath is { } b && Matches(b, rec.OriginalSize.Value) ? b : FindBackup(path, rec, s);
             if (backup is null)
             {
                 skipped.Add($"{name}: no backup found (original size {Tools.Size(rec.OriginalSize.Value)})");
@@ -52,7 +56,7 @@ static class Revert
                 skipped.Add($"{name}: another file is already at {original}");
                 continue;
             }
-            items.Add(new Item(path, backup, original, fi.Length, rec.OriginalSize.Value));
+            items.Add(new Item(path, backup, original, fi.Length, rec.OriginalSize.Value, fromSafety));
         }
         return new Plan(items, skipped);
     }
@@ -70,7 +74,7 @@ static class Revert
     static string? FindBackup(string converted, FileRecord rec, AppSettings s)
     {
         if (s.BackupFolder.Length == 0) return null;
-        var root = s.Folders.FirstOrDefault(f => converted.StartsWith(Path.TrimEndingDirectorySeparator(f) + "\\", StringComparison.OrdinalIgnoreCase));
+        var root = s.Folders.FirstOrDefault(f => converted.StartsWith(Path.TrimEndingDirectorySeparator(f) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
         if (root is null) return null;
         var mirrored = Path.Combine(s.BackupFolder, Path.GetFileName(Path.TrimEndingDirectorySeparator(root)),
             Path.GetRelativePath(root, converted));
@@ -109,7 +113,14 @@ static class Revert
             throw;
         }
         File.Delete(aside);
-        RemoveEmptyFolders(Path.GetDirectoryName(item.Backup)!, backupRoot);
+        if (item.FromSafetyNet)
+        {
+            // Up to the safety folder itself (found from the path: ".../.any2hevc-safety/...").
+            var marker = Path.DirectorySeparatorChar + Transcoder.SafetyFolderName + Path.DirectorySeparatorChar;
+            int at = item.Backup.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (at >= 0) RemoveEmptyFolders(Path.GetDirectoryName(item.Backup)!, item.Backup[..(at + marker.Length - 1)]);
+        }
+        else RemoveEmptyFolders(Path.GetDirectoryName(item.Backup)!, backupRoot);
     }
 
     /// <summary>
@@ -133,7 +144,7 @@ static class Revert
             for (var d = new DirectoryInfo(dir); d is not null; d = d.Parent)
             {
                 if (Path.TrimEndingDirectorySeparator(d.FullName).Equals(stop, StringComparison.OrdinalIgnoreCase)) break;
-                if (!d.FullName.StartsWith(stop + "\\", StringComparison.OrdinalIgnoreCase)) break;
+                if (!d.FullName.StartsWith(stop + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) break;
                 if (d.EnumerateFileSystemInfos().Any()) break;
                 d.Delete();
             }
